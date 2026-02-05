@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Memory con Puntos y Login</title>
+  <style>
+    body {
+      font-family: Arial, Helvetica, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      margin: 0;
+      padding: 20px;
+      text-align: center;
+    }
+    #login-screen, #game-screen {
+      max-width: 600px;
+      margin: 40px auto;
+      padding: 30px;
+      background: #1e293b;
+      border-radius: 12px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    }
+    h1 { margin: 0.4em 0; color: #60a5fa; }
+    input, button {
+      padding: 12px;
+      margin: 10px;
+      font-size: 1.1em;
+      border-radius: 8px;
+      border: none;
+    }
+    input { width: 220px; }
+    button {
+      background: #3b82f6;
+      color: white;
+      cursor: pointer;
+      min-width: 140px;
+    }
+    button:hover { background: #2563eb; }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(4, 90px);
+      gap: 12px;
+      justify-content: center;
+      margin: 30px auto;
+    }
+    .card {
+      width: 90px;
+      height: 90px;
+      background: #334155;
+      border-radius: 10px;
+      cursor: pointer;
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.4s;
+    }
+    .card.flipped, .card.matched {
+      transform: rotateY(180deg);
+    }
+    .card-front, .card-back {
+      position: absolute;
+      width: 100%;
+      height: 100%;
+      backface-visibility: hidden;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2.8em;
+    }
+    .card-front {
+      background: #1e40af;
+      color: white;
+      transform: rotateY(180deg);
+    }
+    .card-back {
+      background: linear-gradient(135deg, #475569, #334155);
+    }
+    .card.matched .card-front {
+      background: #22c55e;
+    }
+    #status {
+      font-size: 1.3em;
+      margin: 20px 0;
+      min-height: 1.5em;
+    }
+    #points {
+      font-size: 1.5em;
+      color: #fbbf24;
+      margin: 10px 0;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+<div id="login-screen">
+  <h1>Memory con Puntos</h1>
+  <p>Ingresa tu nombre para guardar tu puntaje</p>
+  <input type="text" id="username" placeholder="Tu nombre..." maxlength="20"/>
+  <br>
+  <button onclick="startGame()">JUGAR</button>
+</div>
+
+<div id="game-screen" class="hidden">
+  <h1>Memory</h1>
+  <div id="points">Puntos: 0</div>
+  <div id="status">¡Encuentra los pares!</div>
+  
+  <div class="board" id="board"></div>
+  
+  <button onclick="resetGame()">Jugar de nuevo</button>
+  <button onclick="goToLogin()">Cambiar jugador</button>
+</div>
+
+<script>
+// ────────────────────────────────────────────────
+let currentUser = "";
+let points = 0;
+let users = JSON.parse(localStorage.getItem("memoryUsers")) || {};
+
+// ────────────────────────────────────────────────
+const emojis = [
+  "🍎","🍌","🍇","🍉","🍓","🍒","🥝","🍍",
+  "🍎","🍌","🍇","🍉","🍓","🍒","🥝","🍍"
+];
+
+// ────────────────────────────────────────────────
+function startGame() {
+  const name = document.getElementById("username").value.trim();
+  if (!name) {
+    alert("Por favor escribe tu nombre");
+    return;
+  }
+  
+  currentUser = name;
+  points = users[name]?.points || 0;
+  
+  document.getElementById("login-screen").classList.add("hidden");
+  document.getElementById("game-screen").classList.remove("hidden");
+  
+  updatePointsDisplay();
+  initBoard();
+}
+
+// ────────────────────────────────────────────────
+function initBoard() {
+  const board = document.getElementById("board");
+  board.innerHTML = "";
+  
+  // Mezclar cartas
+  const cards = emojis.sort(() => Math.random() - 0.5);
+  
+  cards.forEach((emoji, index) => {
+    const card = document.createElement("div");
+    card.classList.add("card");
+    card.dataset.value = emoji;
+    card.dataset.index = index;
+    
+    card.innerHTML = `
+      <div class="card-back"></div>
+      <div class="card-front">${emoji}</div>
+    `;
+    
+    card.addEventListener("click", flipCard);
+    board.appendChild(card);
+  });
+  
+  // Reiniciamos variables del juego
+  flippedCards = [];
+  lockBoard = false;
+  matchesFound = 0;
+}
+
+// ────────────────────────────────────────────────
+let flippedCards = [];
+let lockBoard = false;
+let matchesFound = 0;
+
+function flipCard() {
+  if (lockBoard) return;
+  if (this.classList.contains("flipped") || this.classList.contains("matched")) return;
+  
+  this.classList.add("flipped");
+  flippedCards.push(this);
+  
+  if (flippedCards.length === 2) {
+    lockBoard = true;
+    checkMatch();
+  }
+}
+
+function checkMatch() {
+  const [card1, card2] = flippedCards;
+  
+  if (card1.dataset.value === card2.dataset.value) {
+    // ¡Acierto!
+    card1.classList.add("matched");
+    card2.classList.add("matched");
+    matchesFound++;
+    addPoints(10);
+    
+    resetFlip();
+    
+    // ¿Ganaste?
+    if (matchesFound === emojis.length / 2) {
+      setTimeout(() => {
+        alert(`¡Felicidades ${currentUser}! Ganaste!\nPuntos totales: ${points}`);
+      }, 800);
+    }
+  } else {
+    // Fallo
+    setTimeout(() => {
+      card1.classList.remove("flipped");
+      card2.classList.remove("flipped");
+      resetFlip();
+    }, 1000);
+  }
+}
+
+function resetFlip() {
+  flippedCards = [];
+  lockBoard = false;
+}
+
+function addPoints(amount) {
+  points += amount;
+  users[currentUser] = { points };
+  localStorage.setItem("memoryUsers", JSON.stringify(users));
+  updatePointsDisplay();
+}
+
+function updatePointsDisplay() {
+  document.getElementById("points").textContent = `Puntos: ${points}`;
+}
+
+function resetGame() {
+  points = 0;
+  addPoints(0); // actualiza visual y storage
+  initBoard();
+  document.getElementById("status").textContent = "¡Encuentra los pares!";
+}
+
+function goToLogin() {
+  document.getElementById("game-screen").classList.add("hidden");
+  document.getElementById("login-screen").classList.remove("hidden");
+  document.getElementById("username").value = currentUser;
+}
+
+// Permitir presionar Enter en el input
+document.getElementById("username").addEventListener("keypress", e => {
+  if (e.key === "Enter") startGame();
+});
+
+</script>
+</body>
+</html>
